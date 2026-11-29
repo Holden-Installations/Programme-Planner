@@ -3848,7 +3848,7 @@
     </div>
     <script>
       const APP_VERSION =
-          "v125.9 — 2026-11-24, editing, import completion, toast and chart colour fixes",
+          "v125.10 — 2026-11-29, stamps Projects board Last Import column after each import",
         STATUS_BOARD_KEY = "importStatusBoardId";
       let statusBoardIdCache;
       async function getStatusBoardId(e) {
@@ -6233,6 +6233,74 @@
           return { state: "failed", message: e.message };
         }
       }
+      // ── Projects board "last import" stamp ──────────────────────────────
+      // After a finished import, writes the current date/time to the trigger
+      // column on this programme's item on the Projects board. A native
+      // monday automation ("When column changes, notify…") sends the
+      // notification. The item is found by matching its name to this plan
+      // board's name, then remembered per plan board.
+      const PROJECTS_BOARD_ID = "5100469221",
+        PROJECTS_LAST_IMPORT_COL = "date_mm9j4jxn";
+      async function findProjectsBoardItem(useCache) {
+        const key = `projectsItem_${state.boardId}`;
+        if (useCache)
+          try {
+            const c = await monday.storage.instance.getItem(key),
+              v = c && c.data && c.data.value;
+            if (v) return { id: String(v).replace(/^"|"$/g, "") };
+          } catch (e) {}
+        const name = String(state.boardName || "").trim();
+        if (!name) return { error: "this plan board's name isn't known" };
+        const res = await mAPI(
+          'query ($b: ID!, $n: [String]!) { items_page_by_column_values(limit: 10, board_id: $b, columns: [{ column_id: "name", column_values: $n }]) { items { id name } } }',
+          { b: PROJECTS_BOARD_ID, n: [name] },
+        );
+        const items = (
+          ((res && res.items_page_by_column_values) || {}).items || []
+        ).filter(
+          (i) =>
+            String(i.name).trim().toLowerCase() === name.toLowerCase(),
+        );
+        if (!items.length)
+          return { error: `no item named "${name}" on the Projects board` };
+        if (items.length > 1)
+          return {
+            error: `${items.length} items named "${name}" on the Projects board`,
+          };
+        try {
+          await monday.storage.instance.setItem(key, String(items[0].id));
+        } catch (e) {}
+        return { id: String(items[0].id) };
+      }
+      async function stampProjectsBoardImport() {
+        const now = new Date().toISOString(),
+          value = JSON.stringify({
+            [PROJECTS_LAST_IMPORT_COL]: {
+              date: now.slice(0, 10),
+              time: now.slice(11, 19),
+            },
+          }),
+          write = (id) =>
+            mAPI(
+              "mutation ($b: ID!, $i: ID!, $v: JSON!) { change_multiple_column_values(board_id: $b, item_id: $i, column_values: $v) { id } }",
+              { b: PROJECTS_BOARD_ID, i: id, v: value },
+            );
+        try {
+          let found = await findProjectsBoardItem(true);
+          if (found.error) return { state: "skipped", message: found.error };
+          try {
+            await write(found.id);
+          } catch (e) {
+            // The remembered item may have been deleted or moved: look it up again once.
+            found = await findProjectsBoardItem(false);
+            if (found.error) return { state: "skipped", message: found.error };
+            await write(found.id);
+          }
+          return { state: "set", id: found.id };
+        } catch (e) {
+          return { state: "failed", message: e.message };
+        }
+      }
       async function findExistingByMsId(e) {
         const t = state.columnMap.msProjectId,
           a = {},
@@ -7503,6 +7571,7 @@
             appendImportReport(
               "\nAFTER IMPORT (verified refresh and snapshot status):",
             );
+            const importMadeChanges = !!apiStats.importWrites;
             let e = performance.now();
             let verifiedForSnapshot = false;
             if (apiStats.importWrites) {
@@ -7598,6 +7667,17 @@
                 ? "- Finished and verified."
                 : "- Finished with integrity review required.",
             );
+            if (importMadeChanges) {
+              const stamp = await stampProjectsBoardImport();
+              appendImportReport(
+                "set" === stamp.state
+                  ? `- Projects board: Last Import updated on item ${stamp.id} (notification automation triggered).`
+                  : `- Projects board: Last Import NOT updated — ${stamp.message}. No notification was sent.`,
+              );
+            } else
+              appendImportReport(
+                "- Projects board: Last Import not updated — the import made no changes.",
+              );
           }
         } catch (e) {
           (S.close(),
