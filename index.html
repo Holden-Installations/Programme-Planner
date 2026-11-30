@@ -3542,7 +3542,7 @@
           <div class="ux-search-input">
             <span aria-hidden="true">⌕</span>
             <input
-              type="search"
+              type="text"
               id="uxSearch"
               autocomplete="off"
               placeholder="Filter tasks or areas…"
@@ -11697,6 +11697,12 @@
           { today: e, info: t }
         );
       }
+      function mkDisplayVariance(actual, planned) {
+        return Number(
+          (Number(actual.toFixed(1)) - Number(planned.toFixed(1))).toFixed(1),
+        );
+      }
+
       function mkAggregate(e, t) {
         const a = e.map((e) => t[e.id]).filter(Boolean);
         if (!a.length) return null;
@@ -12072,10 +12078,10 @@
                 <div class="mk-big">${i.actual.toFixed(1)}%</div>
                 <div class="mk-kpi-meta">${i.actual < i.planned ? "Behind plan" : i.actual > i.planned ? "Ahead of plan" : "On plan"}</div>
               </div>
-              <div class="mk-card ${i.actual < i.planned ? "mk-kpi-bad" : "mk-kpi-good"}" title="Actual minus planned progress, in percentage points">
+              <div class="mk-card ${mkDisplayVariance(i.actual, i.planned) < 0 ? "mk-kpi-bad" : "mk-kpi-good"}" title="Actual minus planned progress, in percentage points">
                 <div class="mk-lbl">Variance</div>
-                <div class="mk-big">${i.actual > i.planned ? "+" : ""}${(Number(i.actual.toFixed(1)) - Number(i.planned.toFixed(1))).toFixed(1)}<span class="mk-unit">%</span></div>
-                <div class="mk-kpi-meta">${i.actual < i.planned ? "Negative variance" : i.actual > i.planned ? "Positive variance" : "On plan"}</div>
+                <div class="mk-big">${mkDisplayVariance(i.actual, i.planned) > 0 ? "+" : ""}${mkDisplayVariance(i.actual, i.planned).toFixed(1)}<span class="mk-unit">%</span></div>
+                <div class="mk-kpi-meta">${mkDisplayVariance(i.actual, i.planned) < 0 ? "Negative variance" : mkDisplayVariance(i.actual, i.planned) > 0 ? "Positive variance" : "On plan"}</div>
               </div>
               <div class="mk-card ${i.worst == null ? "mk-kpi-neutral" : i.worst > 0.05 ? "mk-kpi-bad" : "mk-kpi-good"}" title="Greatest working-day delay among active progress-tracked activities">
                 <div class="mk-lbl">Worst delay</div>
@@ -12482,7 +12488,7 @@
         }
         const actualNow = weight ? completed / weight : 0;
         const plannedNow = mkPlannedAt(items, statusDate);
-        const delta = actualNow - plannedNow;
+        const delta = mkDisplayVariance(actualNow, plannedNow);
         const history = (filtered ? [] : state.markupHistory || [])
           .filter(
             (row) =>
@@ -13033,12 +13039,17 @@
                   },
                   {
                     label: "VARIANCE",
-                    value: `${metrics.actual - metrics.planned > 0 ? "+" : ""}${(metrics.actual - metrics.planned).toFixed(1)}%`,
+                    value: `${mkDisplayVariance(metrics.actual, metrics.planned) > 0 ? "+" : ""}${mkDisplayVariance(metrics.actual, metrics.planned).toFixed(1)}%`,
                     note:
-                      metrics.actual < metrics.planned
+                      mkDisplayVariance(metrics.actual, metrics.planned) < 0
                         ? "Negative variance"
-                        : "On plan / ahead",
-                    tone: metrics.actual < metrics.planned ? "bad" : "good",
+                        : mkDisplayVariance(metrics.actual, metrics.planned) > 0
+                          ? "Positive variance"
+                          : "On plan",
+                    tone:
+                      mkDisplayVariance(metrics.actual, metrics.planned) < 0
+                        ? "bad"
+                        : "good",
                   },
                   {
                     label: "WORST DELAY",
