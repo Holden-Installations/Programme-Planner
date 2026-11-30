@@ -3526,10 +3526,10 @@
                 tabindex="0"
                 title="Wheel: scroll tasks · Shift+wheel: scroll dates · Drag: pan · Ctrl+wheel: magnify"
               >
-                Programme
+                Mark-up
               </div>
               <div class="vitem" data-view="gantt" role="button" tabindex="0">
-                Gantt
+                Programme
               </div>
             </div>
           </div>
@@ -12586,7 +12586,7 @@
             : "Actual history will build as weekly snapshots become available";
         host.innerHTML =
           head +
-          `<div class="mk-chart-values"><span>Planned <strong>${plannedNow.toFixed(1)}%</strong></span><span>Actual <strong style="color:${actualColor}">${actualNow.toFixed(1)}%</strong></span><span>Variance <strong style="color:${delta < -0.05 ? "var(--negative)" : "var(--positive)"}">${delta > 0 ? "+" : ""}${delta.toFixed(1)} pp</strong></span></div>` +
+          `<div class="mk-chart-values"><span>Planned <strong>${plannedNow.toFixed(1)}%</strong></span><span>Actual <strong style="color:${actualColor}">${actualNow.toFixed(1)}%</strong></span><span>Variance <strong style="color:${delta < -0.05 ? "var(--negative)" : "var(--positive)"}">${delta > 0 ? "+" : ""}${delta.toFixed(1)} %</strong></span></div>` +
           `<div class="mk-chart-visual"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Planned progress from ${fmt(new Date(viewMin))} to ${fmt(new Date(viewMax))}, current planned ${plannedNow.toFixed(1)} percent and actual ${actualNow.toFixed(1)} percent"><defs><clipPath id="mkChartPlotClip"><rect x="${margin.left}" y="${margin.top}" width="${plotW}" height="${plotH}"/></clipPath></defs>${svg}</svg><div class="mk-chart-tooltip" hidden></div></div>` +
           `<div class="mk-chart-note">${note}</div>`;
         host.querySelectorAll("[data-chart-action]").forEach((button) => {
