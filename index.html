@@ -6258,8 +6258,7 @@
         const items = (
           ((res && res.items_page_by_column_values) || {}).items || []
         ).filter(
-          (i) =>
-            String(i.name).trim().toLowerCase() === name.toLowerCase(),
+          (i) => String(i.name).trim().toLowerCase() === name.toLowerCase(),
         );
         if (!items.length)
           return { error: `no item named "${name}" on the Projects board` };
@@ -12075,7 +12074,7 @@
               </div>
               <div class="mk-card ${i.actual < i.planned ? "mk-kpi-bad" : "mk-kpi-good"}" title="Actual minus planned progress, in percentage points">
                 <div class="mk-lbl">Variance</div>
-                <div class="mk-big">${i.actual > i.planned ? "+" : ""}${(i.actual - i.planned).toFixed(1)}<span class="mk-unit">%</span></div>
+                <div class="mk-big">${i.actual > i.planned ? "+" : ""}${(Number(i.actual.toFixed(1)) - Number(i.planned.toFixed(1))).toFixed(1)}<span class="mk-unit">%</span></div>
                 <div class="mk-kpi-meta">${i.actual < i.planned ? "Negative variance" : i.actual > i.planned ? "Positive variance" : "On plan"}</div>
               </div>
               <div class="mk-card ${i.worst == null ? "mk-kpi-neutral" : i.worst > 0.05 ? "mk-kpi-bad" : "mk-kpi-good"}" title="Greatest working-day delay among active progress-tracked activities">
