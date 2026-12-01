@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <title>Programme Planner</title>
+    <script src="./js/monitoring.js" data-app="Programme Planner"></script>
     <script src="https://cdn.jsdelivr.net/npm/monday-sdk-js@0.5.4/dist/main.js"></script>
     <!-- Typography follows the other Holden Marked-up Programme app; system fonts remain fallback. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -3952,6 +3953,20 @@
           (statusBoardIdCache = e ? String(e) : null));
       }
       const monday = window.mondaySdk ? mondaySdk() : null;
+      // Error monitoring lives in js/monitoring.js (loaded first in the page head).
+      // If that file ever fails to load, these do-nothing stand-ins keep the app working.
+      const AM = window.AppMonitoring || {
+        attach() {},
+        reportLoadFailure() {},
+        report() {},
+      };
+      AM.attach(monday);
+      // The app stops an import by itself when monday keeps refusing requests: that is an
+      // API limit problem worth knowing about. (A user pressing Stop is not.)
+      function reportApiHardStop() {
+        if (apiHardStop && apiHardStop !== "Stopped by you")
+          AM.report("API limit", "critical", String(apiHardStop));
+      }
       let DAY_PX = 22;
       const ZOOM_LEVELS = { day: 22, week: 8, month: 2.2, quarter: 0.75 },
         GROUP_COLORS = [
@@ -4263,7 +4278,7 @@
               (o || (n.errors && n.errors.length) || noteApiSuccess(),
               o && noteApiRejection())
             )
-              throw new Error("Not sent — " + apiHardStop);
+              { reportApiHardStop(); throw new Error("Not sent — " + apiHardStop); }
             if (t < MAX_API_RETRIES && o) {
               const e = retryWaitMs(n, t, !isRateLimitError(n));
               ((readPauseUntil = Math.max(readPauseUntil, Date.now() + e)),
@@ -6015,8 +6030,10 @@
               (n.errors && n.errors.length && !n.data) ||
               noteApiSuccess(),
             (r || i) && noteApiRejection())
-          )
+          ) {
+            reportApiHardStop();
             return n;
+          }
           if (!t.noRetryOnUncertainWrites && a < MAX_API_RETRIES && (r || i)) {
             ((lastRefusalAt = Date.now()),
               apiConcurrencyCap > 1 && (apiConcurrencyCap = 1));
@@ -7768,6 +7785,8 @@
               message: "Import failed partway through: " + e.message,
             }),
             console.error("Import failed partway through:", e),
+            apiHardStop !== "Stopped by you" &&
+              AM.reportLoadFailure(e, "Import failed partway through"),
             showImportReport({
               stopped: !!apiHardStop,
               failed: e.message,
@@ -8187,7 +8206,8 @@
                   ),
                   await initBoard());
               })
-            : setStatus("error", "monday SDK not available"));
+            : (AM.report("Load failure", "critical", "monday SDK not available"),
+              setStatus("error", "monday SDK not available")));
       }
       async function initBoard() {
         setStatus("pending", "Loading board…");
@@ -8288,6 +8308,7 @@
             await loadTasks());
         } catch (e) {
           (console.error(e),
+            AM.reportLoadFailure(e, "Couldn't load board"),
             setStatus("error", "Couldn't load board"),
             (document.getElementById("workspace").innerHTML =
               `<div class="empty-state"><h2>Couldn't load this board</h2><div>${escapeHtml(e.message)}</div></div>`));
@@ -8741,6 +8762,7 @@
         } catch (e) {
           quickLoadEnd();
           (console.error(e),
+            AM.reportLoadFailure(e, "Couldn't load tasks"),
             setStatus("error", "Couldn't load tasks — " + e.message),
             (document.getElementById("workspace").innerHTML =
               `<div class="empty-state"><h2>Programme not loaded</h2><div>${escapeHtml(e.message)}</div></div>`));
