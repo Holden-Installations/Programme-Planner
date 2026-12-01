@@ -2167,19 +2167,36 @@
         display: none !important;
       }
 
-      #uiAdvancedTools {
-        padding: 10px 12px;
-        gap: 10px;
+      #uiAdvancedTools.ui-tools {
+        display: none;
+        position: fixed;
+        z-index: 950;
+        width: min(280px, calc(100vw - 16px));
+        max-height: calc(100vh - 60px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 6px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+        color: var(--text);
+        font-family: Figtree, sans-serif;
       }
 
-      #uiAdvancedTools .ribbon-group {
-        min-width: 0;
-      }
-
-      #uiAdvancedTools .ribbon-group-buttons {
-        flex-wrap: wrap;
-        gap: 6px;
-      }
+      #uiAdvancedTools.ui-tools.open { display: block; }
+      #uiAdvancedTools .ux-more-section { padding: 5px 0; border-bottom: 1px solid var(--border); }
+      #uiAdvancedTools .ux-more-section:last-child { border-bottom: 0; }
+      #uiAdvancedTools .ux-more-heading { padding: 7px 10px 4px; color: var(--text-dim); font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+      #uiAdvancedTools button { display: flex; align-items: center; justify-content: flex-start; flex-direction: row; gap: 9px; width: 100%; min-width: 0; min-height: 34px; height: auto; padding: 8px 10px; border: 0; border-radius: 5px; background: transparent; box-shadow: none; color: var(--text); font-size: 12.5px; font-weight: 500; font-family: inherit; text-align: left; text-decoration: none; white-space: normal; }
+      #uiAdvancedTools button .lbl { font-size: inherit; }
+      #uiAdvancedTools button:hover:not(:disabled), #uiAdvancedTools summary:hover { background: var(--primary-soft); color: var(--primary-strong); }
+      #uiAdvancedTools button:disabled { opacity: 0.4; cursor: not-allowed; }
+      #uiAdvancedTools button:focus-visible, #uiAdvancedTools summary:focus-visible, #uiAdvancedTools select:focus-visible { outline: 2px solid var(--ux-focus); outline-offset: -2px; }
+      #uiAdvancedTools .ux-more-select { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; font-size: 12.5px; }
+      #uiAdvancedTools .ux-more-select select { flex: 1; min-width: 0; max-width: 135px !important; padding: 5px; border: 1px solid var(--border); border-radius: 5px; color: var(--text); background: var(--card); }
+      #uiAdvancedTools summary { padding: 9px 10px; border-radius: 5px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+      #uiAdvancedTools [hidden] { display: none !important; }
 
       /* Persistent toolbar toggle */
 
@@ -15721,12 +15738,94 @@
       (() => {
         const advanced = document.getElementById("uiAdvancedTools");
         const more = document.querySelector("#ribbonTabTask .ui-more");
+        const ribbon = document.getElementById("programmeToolbar");
+        const sections = document.createDocumentFragment();
+
+        function addMoreSection(title, ids, collapsible = false) {
+          const section = document.createElement(collapsible ? "details" : "section");
+          section.className = "ux-more-section";
+          if (title) {
+            const heading = document.createElement(collapsible ? "summary" : "div");
+            if (!collapsible) heading.className = "ux-more-heading";
+            heading.textContent = title;
+            section.appendChild(heading);
+          }
+          ids.forEach((id) => {
+            const control = document.getElementById(id);
+            if (!control) return;
+            if (id === "revisionSelect") {
+              const label = document.createElement("label");
+              label.className = "ux-more-select";
+              label.htmlFor = id;
+              label.append("Revision history");
+              label.appendChild(control);
+              section.appendChild(label);
+            } else section.appendChild(control);
+          });
+          sections.appendChild(section);
+        }
+        addMoreSection("View & display", ["columnsBtn", "groupFilterBtn", "uxIds", "uxZoomReset"]);
+        addMoreSection("Programme management", ["refreshBtn", "revisionSelect", "takeSnapshotBtn", "syncTimelineBtn"]);
+        addMoreSection("Import & export", ["importBtn", "importFile", "exportPdfBtn", "lastImportReportBtn"]);
+        addMoreSection("Administration", ["importSettingsBtn", "remapBtn"], true);
+        addMoreSection("", ["uiHelp"]);
+        advanced.replaceChildren(sections);
+        ribbon.insertAdjacentElement("afterend", advanced);
+        more.textContent = "More ▾";
+
+        function closeMore(restoreFocus = false) {
+          if (!advanced.classList.contains("open")) return;
+          advanced.classList.remove("open");
+          more.setAttribute("aria-expanded", "false");
+          if (restoreFocus && more.getClientRects().length) more.focus({ preventScroll: true });
+        }
+        function positionMore() {
+          if (!advanced.classList.contains("open")) return;
+          if (!more.getClientRects().length) return closeMore();
+          const rect = more.getBoundingClientRect();
+          const top = rect.bottom + 6;
+          advanced.style.top = `${top}px`;
+          advanced.style.maxHeight = `${Math.max(0, window.innerHeight - top - 8)}px`;
+          advanced.style.left = `${Math.max(8, Math.min(rect.right - advanced.offsetWidth, window.innerWidth - advanced.offsetWidth - 8))}px`;
+        }
         more.addEventListener("click", () => {
-          const on = advanced.classList.toggle("open");
-          more.setAttribute("aria-expanded", String(on));
-          more.textContent = on ? "Less −" : "More ···";
+          if (advanced.classList.contains("open")) return closeMore(true);
+          if (document.body.classList.contains("planner-loading")) return;
+          const isGantt = state.activeView === "gantt";
+          document.getElementById("columnsBtn").hidden = !isGantt;
+          document.getElementById("uxIds").hidden = !isGantt;
+          document.getElementById("syncTimelineBtn").hidden = isReadOnly();
+          advanced.querySelector("details")?.removeAttribute("open");
+          advanced.classList.add("open");
+          more.setAttribute("aria-expanded", "true");
+          positionMore();
+          const first = [...advanced.querySelectorAll("button:not(:disabled), select:not(:disabled), summary")].find((el) => el.getClientRects().length);
+          first?.focus({ preventScroll: true });
         });
-        for (const v of document.querySelectorAll(
+        advanced.addEventListener("click", (event) => {
+          const action = event.target.closest("button");
+          if (action && !action.disabled) closeMore(advanced.contains(document.activeElement));
+        });
+        advanced.addEventListener("change", (event) => {
+          if (event.target.id === "revisionSelect") closeMore(advanced.contains(document.activeElement));
+        });
+        document.addEventListener("pointerdown", (event) => {
+          if (!advanced.contains(event.target) && !more.contains(event.target)) closeMore();
+        }, true);
+        document.addEventListener("focusin", (event) => {
+          if (!advanced.contains(event.target) && !more.contains(event.target)) closeMore();
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && advanced.classList.contains("open")) {
+            event.preventDefault(); event.stopImmediatePropagation(); closeMore(true);
+          }
+        }, true);
+        document.addEventListener("planner:view-changed", () => closeMore());
+        window.addEventListener("resize", positionMore);
+        document.getElementById("ribbonTabTask").addEventListener("scroll", () => closeMore());
+        new MutationObserver(() => {
+          if (document.body.matches(".on-overview, .planner-loading")) closeMore();
+        }).observe(document.body, { attributes: true, attributeFilter: ["class"] });        for (const v of document.querySelectorAll(
           ".viewrail .vitem[data-view]",
         )) {
           v.addEventListener("keydown", (ev) => {
@@ -15762,7 +15861,6 @@
         let isOpen = false;
 
         const mainBar = document.getElementById("ribbonTabTask");
-        const advanced = document.getElementById("uiAdvancedTools");
         ribbon
           .querySelector(".toolbar-close")
           .addEventListener("click", () => button.click());
@@ -15774,14 +15872,9 @@
             ? mainBar.getBoundingClientRect().height
             : 0;
 
-          const advancedHeight =
-            advanced && advanced.classList.contains("open")
-              ? advanced.getBoundingClientRect().height
-              : 0;
-
           const borderHeight = 1;
 
-          ribbon.style.height = `${Math.ceil(mainHeight + advancedHeight + borderHeight)}px`;
+          ribbon.style.height = `${Math.ceil(mainHeight + borderHeight)}px`;
         };
 
         const syncButtonPosition = () => {
@@ -15815,13 +15908,6 @@
 
         button.addEventListener("click", () => {
           setOpen(!isOpen);
-        });
-
-        // Recalculate after More/Less changes visibility.
-        ribbon.addEventListener("click", (event) => {
-          if (event.target.closest(".ui-more")) {
-            requestAnimationFrame(updateHeight);
-          }
         });
 
         /* Track toolbar content without observing
