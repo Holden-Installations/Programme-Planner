@@ -395,6 +395,14 @@
         cursor: grabbing !important;
       }
 
+      #ganttSvg [data-drag^="resize-"] { fill: #fff; fill-opacity: 0.3; stroke: #344438; stroke-width: 0.6; stroke-opacity: 0.35; }
+      #ganttSvg [data-drag^="resize-"]:is(:hover, .ux-selected) { fill-opacity: 0.9; stroke-opacity: 1; }
+      #ganttSvg [data-drag="link"] { opacity: 0.3; }
+      #ganttSvg [data-drag="link"]:is(:hover, .ux-selected) { opacity: 1; }
+      #ganttSvg.ux-readonly [data-drag^="resize-"], #ganttSvg.ux-readonly [data-drag="link"] { visibility: hidden; }
+      #ganttSvg [data-drag="move"].ux-cascade > rect:last-child, #ganttSvg [data-drag="move"].ux-cascade > polygon { stroke: #7c3aed; stroke-width: 2; stroke-dasharray: 4 2; }
+      #gridTable:not(.mk-grid) tr.task-row.ux-cascade td[data-field="name"] { background: #f3e8ff !important; box-shadow: inset 3px 0 0 #7c3aed; }
+
       .ux-drag-preview {
         position: fixed;
         z-index: 1200;
@@ -4823,6 +4831,7 @@
         let s = 0,
           o = null;
         const r = (e, t) => {
+          if (t === "ok" && !state.pendingWrites[e] && !state.pendingNameWrites[e]) state.uxGanttCascadeIds?.delete(String(e));
           (state.byId[e] && (state.byId[e]._sync = t), markSyncDot(e, t));
         };
         try {
@@ -11355,6 +11364,7 @@
                   return;
                 ((state.pendingWrites = {}),
                   (state.pendingNameWrites = {}),
+                  state.uxGanttCascadeIds?.clear(),
                   updateSaveButtonState());
               }
               ((state.mkHistory = null),
@@ -13966,17 +13976,26 @@
       }
       function uxSyncGanttEditState() {
         const selectedId = String(state.selected?.nodeId || "");
-
-        document
-          .querySelectorAll('#ganttSvg [data-drag="move"]')
-          .forEach((bar) => {
-            const id = bar.dataset.taskId;
-            bar.classList.toggle("ux-selected", id === selectedId);
-            bar.classList.toggle(
-              "ux-staged",
-              Boolean(state.pendingWrites[id] || state.pendingNameWrites[id]),
-            );
-          });
+        const svg = document.getElementById("ganttSvg");
+        if (!svg) return;
+        svg.classList.toggle("ux-readonly", isReadOnly());
+        const isPending = (id) => Boolean(state.pendingWrites[id] || state.pendingNameWrites[id] || state.byId[id]?._sync === "pending");
+        const isCascade = (id) => Boolean(state.uxGanttCascadeIds?.has(id) && isPending(id));
+        svg.querySelectorAll("[data-drag]").forEach((bar) => {
+          const id = bar.dataset.taskId;
+          bar.classList.toggle("ux-selected", id === selectedId);
+          if (bar.dataset.drag === "move") {
+            bar.classList.toggle("ux-staged", isPending(id));
+            bar.classList.toggle("ux-cascade", isCascade(id));
+          }
+        });
+        document.querySelectorAll("#gridBody tr[data-id]").forEach((row) => row.classList.toggle("ux-cascade", isCascade(row.dataset.id)));
+      }
+      function uxMarkGanttImpact(before, primaryId) {
+        state.uxGanttCascadeIds = new Set((state.tasks || []).filter((task) => {
+          const previous = before[task.id];
+          return previous && String(task.id) !== String(primaryId) && (previous.start !== isoFromDate(task.start) || previous.finish !== isoFromDate(task.finish) || previous.duration !== task.duration);
+        }).map((task) => String(task.id)));
       }
 
       function uxRememberViewScroll() {
@@ -15461,6 +15480,12 @@
         document.getElementById("uxDragGhost")?.remove();
       }
 
+      function ganttDragDelta(e, drag) {
+        const distance = e.clientX - drag.startClientX;
+        if (Math.abs(distance) < 5) return 0;
+        return Math.round(distance / (DAY_PX * getWorkspaceZoom()));
+      }
+
       function onDragMove(e) {
         if (!dragState) return;
 
@@ -15474,9 +15499,7 @@
         }
 
         const t = dragState;
-        const delta = Math.round(
-          (e.clientX - t.startClientX) / (DAY_PX * getWorkspaceZoom()),
-        );
+        const delta = ganttDragDelta(e, t);
 
         if (delta === 0) {
           clearGanttDragPreview();
@@ -15608,6 +15631,7 @@
           return (
             (o.predecessorIds = [...o.predecessorIds, t.sourceId]),
             buildScheduleAndRows(),
+            uxMarkGanttImpact(i, o.id),
             render(),
             syncField(o, "predecessors", ""),
             syncAllChangedDates(i),
@@ -15618,9 +15642,7 @@
         }
         const a = state.byId[t.taskId];
         if (!a) return;
-        const n = Math.round(
-          (e.clientX - t.startClientX) / (DAY_PX * getWorkspaceZoom()),
-        );
+        const n = ganttDragDelta(e, t);
         if (0 === n) return;
         const i = snapshotDates();
         if ("move" === t.mode) {
@@ -15639,6 +15661,7 @@
             (a.finish = null));
         }
         (buildScheduleAndRows(),
+          uxMarkGanttImpact(i, a.id),
           render(),
           "move" !== t.mode && syncField(a, "duration", String(a.duration)),
           syncAllChangedDates(i));
