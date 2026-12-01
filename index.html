@@ -366,6 +366,47 @@
       table.grid td.cell-editable {
         cursor: text;
       }
+
+      #gridTable:not(.mk-grid) td.cell-editable:hover,
+      #gridTable:not(.mk-grid) td.date-cell:hover {
+        box-shadow: inset 0 0 0 1px var(--primary);
+      }
+
+      #gridTable:not(.mk-grid) tr:has(.syncdot.staged) td[data-field="name"],
+      #gridTable:not(.mk-grid) tr:has(.syncdot.error) td[data-field="name"] {
+        background: var(--warning-soft) !important;
+        box-shadow: inset 3px 0 0 #d97706;
+      }
+
+      #ganttSvg [data-drag="move"].ux-selected > rect:last-child,
+      #ganttSvg [data-drag="move"].ux-selected > polygon {
+        stroke: var(--primary-strong);
+        stroke-width: 2;
+      }
+
+      #ganttSvg [data-drag="move"].ux-staged > rect:last-child,
+      #ganttSvg [data-drag="move"].ux-staged > polygon {
+        stroke: #d97706;
+        stroke-width: 2;
+        stroke-dasharray: 4 2;
+      }
+
+      #ganttSvg [data-drag="move"]:active {
+        cursor: grabbing !important;
+      }
+
+      .ux-drag-preview {
+        position: fixed;
+        z-index: 1200;
+        pointer-events: none;
+        background: #24352b;
+        color: #fff;
+        padding: 8px 12px;
+        border-radius: 6px;
+        font-size: 12px;
+        white-space: nowrap;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      }
       table.grid td .cellwrap {
         height: 100%;
         display: flex;
@@ -9672,6 +9713,9 @@
           e.addEventListener("focusin", (event) => {
             const cell = event.target.closest("td.cell-editable, td.date-cell");
             if (cell && event.target.matches('[contenteditable="true"]')) {
+              const row = cell.closest("tr[data-rowkey]");
+              if (row) selectRow(row.dataset.rowkey, false);
+
               cell.classList.add("editing");
               event.target.dataset.orig = event.target.innerText;
             }
@@ -9713,7 +9757,7 @@
         applyColumnOrder();
         updateRibbonState();
       }
-      function selectRow(e) {
+      function selectRow(e, openPanel = true) {
         const visibleRows =
           state.activeView === "markup"
             ? state.markupRows || state.rows
@@ -9748,8 +9792,15 @@
         }
 
         uxSyncSelection();
-        if (a && state.byId[a]) uxOpenTaskPanel(a);
-        else uxCloseTaskPanel();
+
+        if (openPanel) {
+          if (a && state.byId[a]) uxOpenTaskPanel(a);
+          else uxCloseTaskPanel();
+        } else {
+          uxTaskPanelReturnFocus = null;
+          uxCloseTaskPanel();
+        }
+
         updateRibbonState();
       }
       function updateRibbonState() {
@@ -9967,12 +10018,23 @@
         if ("name" === a && n !== s.name) ((s.name = n), (o = !0));
         if ("duration" === a) {
           const e = parseDurationInput(n);
-          null != e &&
-            e !== s.duration &&
-            ((s.duration = e), (s.finish = null), (o = !0));
+          if (e == null || n.startsWith("-")) {
+            toast("Enter a valid duration, for example 5d or 2w.", !0);
+            return void render();
+          }
+          e !== s.duration && ((s.duration = e), (s.finish = null), (o = !0));
         }
         if ("percent" === a) {
-          const e = Math.max(0, Math.min(100, parseInt(n, 10) || 0));
+          const e = Number(n);
+          if (
+            !/^\d+(?:\.\d+)?$/.test(n) ||
+            !Number.isFinite(e) ||
+            e < 0 ||
+            e > 100
+          ) {
+            toast("Enter a valid percentage between 0 and 100.", !0);
+            return void render();
+          }
           e !== s.percent && ((s.percent = e), (o = !0));
         }
         if ("start" === a || "finish" === a) {
@@ -10700,6 +10762,8 @@
           const e = a.querySelector(".syncdot");
           e && (e.className = "syncdot " + t);
         }
+
+        uxSyncGanttEditState();
       }
       function rawTimelineOf(e) {
         return getTimelineDates(e.rawColumnValues, state.columnMap.start);
@@ -11175,6 +11239,8 @@
             o +
             `\n    <svg id="ganttSvg" width="${t}" height="${s}" style="position:absolute;top:0;left:0;">\n      <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#6699cc"/></marker></defs>\n      ${i}${r}\n    </svg>` +
             (state.activeView === "gantt" ? ganttTodayMarker(s + "px") : "")));
+
+        uxSyncGanttEditState();
       }
       function summaryBarSvg(e, t, a, n) {
         const s = Math.max(t - e, 6),
@@ -13895,7 +13961,24 @@
               break;
             }
           }
+
+        uxSyncGanttEditState();
       }
+      function uxSyncGanttEditState() {
+        const selectedId = String(state.selected?.nodeId || "");
+
+        document
+          .querySelectorAll('#ganttSvg [data-drag="move"]')
+          .forEach((bar) => {
+            const id = bar.dataset.taskId;
+            bar.classList.toggle("ux-selected", id === selectedId);
+            bar.classList.toggle(
+              "ux-staged",
+              Boolean(state.pendingWrites[id] || state.pendingNameWrites[id]),
+            );
+          });
+      }
+
       function uxRememberViewScroll() {
         const key = state.activeView;
         uxNav.scroll[key] = {
@@ -15373,16 +15456,136 @@
         { passive: false, capture: true },
       );
 
+      function clearGanttDragPreview() {
+        document.getElementById("uxDragPreview")?.remove();
+        document.getElementById("uxDragGhost")?.remove();
+      }
+
       function onDragMove(e) {
-        if (dragState && "link" === dragState.mode) {
+        if (!dragState) return;
+
+        if ("link" === dragState.mode) {
           const t = dragState.svg.getBoundingClientRect();
           const zoom = getWorkspaceZoom();
 
           dragState.line.setAttribute("x2", (e.clientX - t.left) / zoom);
-
           dragState.line.setAttribute("y2", (e.clientY - t.top) / zoom);
+          return;
+        }
+
+        const t = dragState;
+        const delta = Math.round(
+          (e.clientX - t.startClientX) / (DAY_PX * getWorkspaceZoom()),
+        );
+
+        if (delta === 0) {
+          clearGanttDragPreview();
+          return;
+        }
+
+        const start = new Date(t.origStart);
+        let finish = new Date(t.origFinish);
+        let duration = t.origDuration;
+
+        if (t.mode === "move") {
+          start.setDate(start.getDate() + delta);
+        } else if (t.mode === "resize-left") {
+          start.setDate(start.getDate() + delta);
+
+          if (start > finish) {
+            clearGanttDragPreview();
+            return;
+          }
+
+          duration = businessDaysBetween(start, finish) + 1;
+        } else if (t.mode === "resize-right") {
+          finish.setDate(finish.getDate() + delta);
+
+          if (finish < start) {
+            clearGanttDragPreview();
+            return;
+          }
+
+          duration = businessDaysBetween(start, finish) + 1;
+        }
+
+        finish = addBusinessDays(start, Math.max((duration ?? 1) - 1, 0));
+
+        let preview = document.getElementById("uxDragPreview");
+
+        if (!preview) {
+          preview = document.createElement("div");
+          preview.id = "uxDragPreview";
+          preview.className = "ux-drag-preview";
+          document.body.appendChild(preview);
+        }
+
+        preview.textContent = `${fmtDate(start)} – ${fmtDate(finish)} · ${duration ?? 1} days`;
+
+        preview.style.left = `${Math.max(
+          8,
+          Math.min(e.clientX + 16, window.innerWidth - preview.offsetWidth - 8),
+        )}px`;
+
+        preview.style.top = `${Math.max(8, e.clientY - 44)}px`;
+
+        const svg = document.getElementById("ganttSvg");
+        const row = state.rowY[t.taskId];
+
+        if (svg && row) {
+          let ghost = document.getElementById("uxDragGhost");
+
+          if (!ghost) {
+            ghost = document.createElementNS(
+              "http://www.w3.org/2000/svg",
+              "rect",
+            );
+
+            ghost.id = "uxDragGhost";
+            ghost.setAttribute("rx", "3");
+            ghost.setAttribute("fill", "#729d40");
+            ghost.setAttribute("fill-opacity", "0.35");
+            ghost.setAttribute("stroke", "#557530");
+            ghost.setAttribute("stroke-width", "1.5");
+            ghost.setAttribute("pointer-events", "none");
+            svg.appendChild(ghost);
+          }
+
+          ghost.setAttribute("x", dateToX(start));
+          ghost.setAttribute("y", row.y + row.h * (4 / 24));
+          ghost.setAttribute(
+            "width",
+            Math.max(4, dateEndX(finish) - dateToX(start)),
+          );
+          ghost.setAttribute("height", row.h * (13 / 24));
         }
       }
+      function cancelGanttDrag() {
+        if (!dragState) return;
+
+        dragState.line?.remove();
+        dragState = null;
+
+        clearGanttDragPreview();
+
+        document.removeEventListener("mousemove", onDragMove);
+        document.removeEventListener("mouseup", onDragEnd);
+      }
+
+      document.addEventListener(
+        "keydown",
+        (e) => {
+          if (e.key === "Escape" && dragState) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            cancelGanttDrag();
+          }
+        },
+        true,
+      );
+
+      window.addEventListener("blur", cancelGanttDrag);
+
       async function onDragEnd(e) {
         if (
           (document.removeEventListener("mousemove", onDragMove),
@@ -15391,6 +15594,8 @@
         )
           return;
         const t = dragState;
+        clearGanttDragPreview();
+
         if (((dragState = null), "link" === t.mode)) {
           t.line.remove();
           const a = document.elementFromPoint(e.clientX, e.clientY),
@@ -15442,7 +15647,7 @@
         .getElementById("workspace")
         .addEventListener("mousedown", (e) => {
           const t = e.target.closest("[data-drag]");
-          if (!t) return;
+          if (!t || e.button !== 0) return;
           if (isReadOnly())
             return void toast("Read-only — viewing a past revision.", !0);
           e.preventDefault();
@@ -15450,6 +15655,8 @@
             n = t.dataset.taskId,
             s = state.byId[n];
           if (s) {
+            selectRow("leaf:" + n, false);
+
             if ("link" === a) {
               const e = document.getElementById("ganttSvg"),
                 t = state.rowY[n] ? state.rowY[n].midY : 0,
