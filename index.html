@@ -2774,6 +2774,22 @@
       #saveBtn.ui-primary:hover {
         background: var(--primary-hover) !important;
       }
+      #ribbonTabTask > #saveGroup {
+        margin-left: auto;
+        position: sticky;
+        right: 0;
+        z-index: 6;
+        background: var(--card);
+      }
+
+      #saveGroup:has(#saveBtn:disabled) {
+        display: none !important;
+      }
+
+      #ribbonTabTask:has(#saveBtn:not(:disabled)) .ui-more {
+        position: static;
+      }
+
       #saveBtn.ui-primary:disabled {
         background: var(--primary-soft) !important;
         color: var(--text-dim) !important;
@@ -3632,20 +3648,6 @@
           </div>
           <div class="ribbon-group-label">Filter, sort &amp; interval</div>
         </div>
-        <div class="ribbon-group">
-          <div class="ribbon-group-buttons">
-            <button
-              class="rbtn ui-primary"
-              id="saveBtn"
-              disabled="disabled"
-              style="background: var(--office-blue-light)"
-              title="Save changes to monday.com"
-            >
-              💾<span class="lbl">Save</span>
-            </button>
-          </div>
-          <div class="ribbon-group-label" id="saveGroupLabel">Save</div>
-        </div>
         <button
           class="ui-more"
           type="button"
@@ -3654,6 +3656,19 @@
         >
           More ···
         </button>
+        <div class="ribbon-group" id="saveGroup">
+          <div class="ribbon-group-buttons">
+            <button
+              class="rbtn ui-primary"
+              id="saveBtn"
+              disabled="disabled"
+              title="Save changes to monday.com"
+            >
+              <span class="lbl">Save</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label" id="saveGroupLabel">Save</div>
+        </div>
         <!-- Hidden: status elements kept because the loader still writes to them. -->
         <div class="ux-toolbar-meta" style="display: none">
           <div class="ui-connection" style="display: none">
