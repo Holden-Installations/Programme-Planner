@@ -33,7 +33,7 @@ Project board columns are found by title and type, and the mapping is remembered
 
 ## monday.com API version
 
-All monday.com calls use API version **2026-07**, the same as the n8n workflows (handover document, Section 9.1).
+All monday.com calls use API version **2026-07**.
 It is set once with `monday.setApiVersion("2026-07")` straight after the SDK is created in
 `js/monday-integration.js`. The monday SDK is loaded from jsDelivr, pinned to `monday-sdk-js@0.5.9`.
 
